@@ -2631,6 +2631,15 @@ use:</p>
 </span></code></pre></div>
 <p>where <code>--can-iface</code> specifies the "interface" for python-can and
 <code>--can-chan</code> specifies the "channel".</p>
+<p>moteus requests 1Mbps/5Mbps CAN-FD from the python-can interface
+automatically.  This works for interfaces provided by third party
+python-can plugins as well.  For instance, a CSS Electronics CANsub
+(<code>pip install python-can-cansub</code>) can be used with
+<code>--can-iface cansub --can-chan aabbccdd-usb.local@1</code>.  If any bitrate
+or bit timing option is set in a
+<a href="https://python-can.readthedocs.io/en/stable/configuration.html">python-can configuration file</a>,
+then that is used instead.  <code>socketcan</code> interfaces are the exception:
+they must be <a href="../../platforms/socketcan/">configured separately</a>.</p>
 <p>Note, these are in addition to any other <code>moteus_tool</code> or <code>tview</code>
 options that may be desired.</p>
 <p>If a non-default baud rate is used with a logic level UART, then the baudrate can be specified with <code>--fdcanusb-baudrate</code>, like:</p>
