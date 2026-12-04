@@ -13,6 +13,10 @@ heading to the version and date.
 
 ### Unreleased
 
+(no entries yet)
+
+### 1.2.1 - 2026-12-04
+
 - Fix register and diagnostic stream replies being dropped or truncated when they would start in the last 22 bytes of a 64 byte CAN-FD frame (#124)
 
 ### 1.2.0 - 2026-11-09
