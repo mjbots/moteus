@@ -18,6 +18,9 @@ heading to the version and date.
  - `servo.default_jerk_limit` sets the default, which is unset (`nan`) out of the box so existing behavior is unchanged.
  - Register 0x02f or the `j` option of the diagnostic protocol `d pos` command override it for a single command.
 - Position mode accepts a commanded acceleration, register 0x02e or the `x` option of `d pos`.  The commanded velocity changes at that rate until it reaches the velocity limit, so that the commanded trajectory is a parabola.  With a jerk limit set, the trajectory which is generated joins it with matching acceleration, so that successive commands can be chained without the acceleration returning to zero in between.
+
+### 1.2.1 - 2026-12-04
+
 - Fix register and diagnostic stream replies being dropped or truncated when they would start in the last 22 bytes of a 64 byte CAN-FD frame (#124)
 
 ### 1.2.0 - 2026-11-09
