@@ -1405,6 +1405,63 @@ class MpatTest(unittest.TestCase):
         self.assertFieldEqual(data, "velocity", 0)
         self.assertIn("infeasible_reason", data)
 
+    def test_max_velocity_overheating_torque_infeasible(self):
+        """When the torque alone overheats something, no velocity is
+        feasible.  The result is a velocity of zero, with the reason it
+        is infeasible and no limiting factor.  This used to be the
+        electrical limit."""
+        motor = ["--motor", "model",
+                 "--motor.kv", "300", "--motor.r", "0.063",
+                 "--motor.l_d", "40e-6",
+                 "--motor.thermal_c", "145", "--motor.poles", "28",
+                 "--voltage", "24", "--torque", "0.37"]
+        cases = [
+            ("Controller temperature",
+             ["--controller", "moteus-r4", "--motor.thermal_r", "2"]),
+            ("Motor temperature",
+             ["--controller", "moteus-r5", "--motor.thermal_r", "8"]),
+            ("FET junction temperature",
+             ["--controller", "moteus-r5", "--motor.thermal_r", "2",
+              "--max_junction_temp", "70"]),
+        ]
+        for reason, args in cases:
+            for fw in ["off", "on"]:
+                with self.subTest(reason=reason, field_weakening=fw):
+                    data = self.run_mpat_json(
+                        "--analysis", "max_velocity", *motor, *args,
+                        "--field_weakening", fw)
+                    self.assertFieldEqual(data, "velocity", 0)
+                    self.assertIn(reason, data.get("infeasible_reason", ""))
+                    self.assertIsNone(data.get("limiting_factor"))
+
+    def test_max_velocity_stall_over_controller_power_infeasible(self):
+        """When the copper loss alone is over the controller power
+        limit, no velocity is feasible."""
+        for fw in ["off", "on"]:
+            with self.subTest(field_weakening=fw):
+                data = self.run_mpat_json(
+                    "--analysis", "max_velocity", *self.POWER_LIMITED_MOTOR,
+                    "--max_controller_temp", "5000",
+                    "--max_motor_temp", "5000",
+                    "--motor.r_tempco", "0",
+                    "--torque", "1.4", "--field_weakening", fw)
+                self.assertFieldEqual(data, "velocity", 0)
+                self.assertIn("Controller power",
+                              data.get("infeasible_reason", ""))
+                self.assertIsNone(data.get("limiting_factor"))
+
+    def test_move_time_with_idle_overheating(self):
+        """move_time ignores thermals, so an ambient temperature at
+        which the idle controller overheats still gives a finite time."""
+        data = self.run_mpat_json(
+            "--analysis", "move_time", "--controller", "moteus-r4",
+            *self.LOADED_SPEED_MOTOR, "--controller_cooling", "none",
+            "--load_inertia", "1e-4", "--move_distance", "1",
+            "--ambient_temp", "55")
+        self.assertIsNotNone(data)
+        self.assertIsNotNone(data["time"])
+        self.assertGreater(data["time"], 0)
+
     def test_max_torque_ignores_configured_torque(self):
         """max_torque solves for the torque, so one left over in the
         configuration does not change the result."""

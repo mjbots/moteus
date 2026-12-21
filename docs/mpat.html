@@ -2037,9 +2037,14 @@ class Motor {
   // Returns max output velocity (as LimitedValue) given motor and
   // controller thermal budgets and a requested output torque.
   // Internals work in rotor frame throughout.
+  //
+  // The losses the torque alone causes are no lower at a stall, so
+  // when those are over a limit, no velocity is feasible and the result
+  // is zero.  Returns null if the controller cooling is unknown.
   getVelocityFromThermalPowerAndTorque(thermalW, outputTorque, maxControllerPower, config) {
     const rotorTorque = outputNmToRotorNm(outputTorque, config);
     const current = this.getCurrentFromTorque(outputTorque, config);
+    const infeasible = (factor) => new LimitedValue(0.0, factor);
 
     // As in getCurrentFromThermalPowerAndVelocity, the motor thermal
     // limit is checked with the winding at max_motor_temp, which is
@@ -2055,7 +2060,7 @@ class Motor {
     if (Pcopper_q > thermalW) {
       // The torque alone is more thermal load than the motor can
       // pull.
-      return null;
+      return infeasible('max_motor_temp');
     }
 
     // Piron = 2 * pi * v * (d0 + d1 * v)
@@ -2064,8 +2069,11 @@ class Motor {
       phase_current: current
     });
     const controllerTemp = config.controller.getTemperature(controllerLossW, config);
-    if (controllerTemp == null || controllerTemp > maxControllerTemp(config)) {
+    if (controllerTemp == null) {
       return null;
+    }
+    if (controllerTemp > maxControllerTemp(config)) {
+      return infeasible('max_controller_temp');
     }
 
     // The junction at rotor velocity `rotorVel`, in the loss regime
@@ -2090,7 +2098,7 @@ class Motor {
     // is over the limit, so is every slower velocity, and again none
     // is feasible.
     if (!junctionOk(junctionAt(Infinity, current, controllerTemp))) {
-      return null;
+      return infeasible('max_junction_temp');
     }
 
     const d0 = this.d0;
@@ -2135,7 +2143,14 @@ class Motor {
       };
 
       const resultRotorVel = bisectMaxTrue(maxRotorVel, valid, 0.01);
-      if (resultRotorVel == null) return null;
+      if (resultRotorVel == null) {
+        // The temperatures at a stall were checked above, which leaves
+        // the supply voltage and the controller power.
+        const stallR = this.getOperatingResistance(current, 0, 0, config).R;
+        return infeasible(
+            this.isVoltageFeasible(current, 0, config, stallR) ?
+              'max_controller_power' : 'back_emf');
+      }
 
       // Determine limiting factor
       const i_d = this.getFieldWeakeningCurrent(resultRotorVel, config, current);
@@ -2163,7 +2178,7 @@ class Motor {
           Infinity : Math.abs(controllerTemp - maxController);
       const junction = junctionAt(resultRotorVel, phaseCurrent, controllerTemp);
       if (!junctionOk(junction)) {
-        return null;
+        return infeasible('max_junction_temp');
       }
       const junctionDelta = (junction == null || maxJunction == null) ?
           Infinity : Math.abs(junction.junction_temp - maxJunction);
@@ -2227,6 +2242,10 @@ class Motor {
       const a = 2 * pi * d1 * (1.0 + g);
       const b = 2 * pi * (rotorTorque + d0 * (1.0 + g));
       const c = Pcopper0 - maxControllerPower;
+      if (c > 0) {
+        // The copper loss alone is over the controller power limit.
+        return infeasible('max_controller_power');
+      }
       // The larger root, in a form which avoids cancellation when a
       // is small.
       const sqrtDisc = Math.sqrt(b * b - 4 * a * c);
@@ -2236,7 +2255,7 @@ class Motor {
 
       const rotorResult = LimitedValue.min(vMotorTemp, vControllerPower);
       if (!junctionOk(junctionAt(rotorResult.value, current, controllerTemp))) {
-        return null;
+        return infeasible('max_junction_temp');
       }
       return new LimitedValue(rotorHzToOutputHz(rotorResult.value, config),
                               rotorResult.limitingFactor);
@@ -3658,7 +3677,12 @@ function evaluateMaxVelocity(config) {
     ...config,
     'velocity': resultVelocity.value,
   });
-  op['_limiting_factor'] = resultVelocity.limitingFactor;
+  // When the torque can't be sustained at any velocity, the operating
+  // point has the reason it is infeasible, and nothing is limiting the
+  // velocity.
+  if (op != null && op._infeasible_reason == null) {
+    op['_limiting_factor'] = resultVelocity.limitingFactor;
+  }
 
   return op;
 }
@@ -3721,8 +3745,11 @@ function evaluateMinMovementTime(config) {
   var mechanical_energy = 0.0;
   var peak_supply_power = 0.0;
 
+  // Thermals are ignored here, so if the controller overheats while
+  // idle, only the electrical limit applies.
   const maxVel =
-        config.motor.getMaxVelocity({...config, 'torque': 0}).value;
+        config.motor.getMaxVelocity({...config, 'torque': 0}).value ||
+        config.motor.getElectricalMaxVelocity(config).value;
   const maxE = 0.5 * totalInertia * Math.pow(2 * Math.PI * maxVel, 2);
 
   while (position < 0.5 * moveAmount) {
