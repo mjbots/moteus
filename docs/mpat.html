@@ -2366,6 +2366,50 @@ class Motor {
         new LimitedValue(rotorHzToOutputHz(absMaxRotorVel, config), 'board_maxv'));
   }
 
+  // The phase voltage left for the resistive drop at a rotor velocity,
+  // without field weakening.
+  getSupplyVoltageMargin(rotorVelocityHz, config) {
+    return Math.max(
+        0, 0.5 * (config.controller.getSpeedFactor(config) * config.voltage -
+                  this.getBackEmf(rotorVelocityHz)));
+  }
+
+  // Whether the supply voltage can drive the q axis current `i_q` at a
+  // rotor velocity.  These are the same voltage constraints that
+  // getCurrentFromThermalPowerAndVelocity() applies.  `R` is the phase
+  // resistance at the winding temperature.
+  isLoadVoltageFeasible(i_q, rotorVelocityHz, config, R) {
+    // Allow for rounding when evaluated exactly at the limit.
+    const kEpsilonV = 1e-6;
+    if (!this.isFieldWeakeningEnabled(config) &&
+        i_q * R > (this.getSupplyVoltageMargin(rotorVelocityHz, config) +
+                   kEpsilonV)) {
+      return false;
+    }
+    return this.isVoltageFeasible(i_q, rotorVelocityHz, config, R);
+  }
+
+  // The electrical max velocity (output-frame Hz) while producing
+  // config.torque.  Without field weakening, the voltage used by the
+  // load current lowers it from getElectricalMaxVelocity().  With field
+  // weakening, getVelocityFromThermalPowerAndTorque() applies that
+  // constraint.
+  getLoadedElectricalMaxVelocity(config) {
+    const noLoad = this.getElectricalMaxVelocity(config);
+    if (this.isFieldWeakeningEnabled(config) || !config.torque) {
+      return noLoad;
+    }
+    const current = this.getCurrentFromTorque(config.torque, config);
+    const valid = (rotorVel) => {
+      const R = this.getOperatingResistance(current, 0, rotorVel, config).R;
+      return this.isLoadVoltageFeasible(current, rotorVel, config, R);
+    };
+    // When even a stall is infeasible, the limit is zero.
+    const rotorVel = bisectMaxTrue(
+        outputHzToRotorHz(noLoad.value, config), valid, 1e-6) ?? 0.0;
+    return new LimitedValue(rotorHzToOutputHz(rotorVel, config), 'back_emf');
+  }
+
   // Max velocity combining electrical (back-EMF, CPSR, board voltage)
   // and thermal limits.  If the config has all the fields needed to
   // compute thermal-limited velocity (torque, time, motor_cooling,
@@ -2373,7 +2417,7 @@ class Motor {
   // is the min of electrical and thermal.  Otherwise only the
   // electrical limit is used.
   getMaxVelocity(config) {
-    const electrical = this.getElectricalMaxVelocity(config);
+    const electrical = this.getLoadedElectricalMaxVelocity(config);
 
     const thermalInputs = [
       'torque', 'time', 'motor_cooling', 'ambient_temp',
@@ -3429,14 +3473,14 @@ function evaluateOperatingPoint(config) {
   // The resistive drop is evaluated at the winding temperature of
   // this operating point.
   const windingR = config.motor.windingResistance(op.motor_temp, config);
-  if (!config.motor.isVoltageFeasible(
+  if (!config.motor.isLoadVoltageFeasible(
       op.q_current, rotorVelocityHz, config, windingR)) {
     op._infeasible_reason = `back_emf`;
   }
 
   // Check if velocity exceeds maximum (including CPSR limit with field weakening)
   const maxVelocity = config.motor.getMaxVelocity(config);
-  if (config.velocity > maxVelocity.value) {
+  if ((config.velocity - maxVelocity.value) > 0.001) {
     op._infeasible_reason = maxVelocity.limitingFactor;
   }
 
@@ -3535,7 +3579,10 @@ function evaluateMaxTorque(config) {
     }
   }
 
-  if (config.velocity > config.motor.getMaxVelocity(config).value) {
+  // The torque is what is being solved for, so any configured torque
+  // does not apply to the velocity limit.
+  if (config.velocity >
+      config.motor.getMaxVelocity({...config, 'torque': 0}).value) {
     return null;
   }
 
@@ -3550,7 +3597,7 @@ function evaluateMaxTorque(config) {
   const fwEnabled = config.motor.isFieldWeakeningEnabled(config);
   let supplyVoltageMargin = fwEnabled ?
     Infinity :
-    Math.max(0, 0.5 * (config.controller.getSpeedFactor(config) * config.voltage - config.motor.getBackEmf(rotorVelocityHz)));
+    config.motor.getSupplyVoltageMargin(rotorVelocityHz, config);
 
   if (supplyVoltageMargin < 0.0) {
     return null;
@@ -3674,7 +3721,8 @@ function evaluateMinMovementTime(config) {
   var mechanical_energy = 0.0;
   var peak_supply_power = 0.0;
 
-  const maxVel = config.motor.getMaxVelocity(config).value;
+  const maxVel =
+        config.motor.getMaxVelocity({...config, 'torque': 0}).value;
   const maxE = 0.5 * totalInertia * Math.pow(2 * Math.PI * maxVel, 2);
 
   while (position < 0.5 * moveAmount) {

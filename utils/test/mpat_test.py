@@ -1329,6 +1329,92 @@ class MpatTest(unittest.TestCase):
         # Torque should be near zero at 99% of max_velocity.
         self.assertLess(at_limit["torque"], 0.05)
 
+    # A low resistance motor near its 24V top speed, where neither
+    # temperature nor power limits it.
+    LOADED_SPEED_MOTOR = [
+        "--motor", "model",
+        "--motor.kv", "300", "--motor.r", "0.063",
+        "--motor.l_d", "40e-6",
+        "--motor.d0", "0.017", "--motor.d1", "0.00023",
+        "--motor.thermal_r", "2", "--motor.thermal_c", "145",
+        "--motor.poles", "28",
+        "--max_motor_temp", "100",
+        "--controller_cooling", "4030sink",
+        "--voltage", "24"]
+
+    def test_loaded_max_velocity_matches_max_torque(self):
+        """Without field weakening, the voltage used by the load current
+        lowers the back-EMF limited velocity.  max_torque at the
+        velocity max_velocity finds must give the same torque back."""
+        for controller in ["moteus-r4", "moteus-r5"]:
+            args = ["--controller", controller, *self.LOADED_SPEED_MOTOR]
+            previous = None
+            for torque in [0, 0.13, 0.37]:
+                with self.subTest(controller=controller, torque=torque):
+                    speed = self.run_mpat_json(
+                        "--analysis", "max_velocity", *args,
+                        "--torque", str(torque))
+                    self.assertLimitingFactor(speed, "back_emf")
+                    self.assertIsNone(speed.get("infeasible_reason"))
+                    if previous is not None:
+                        self.assertLess(speed["velocity"], previous - 1.0)
+                    previous = speed["velocity"]
+
+                    if torque == 0:
+                        continue
+
+                    result = self.run_mpat_json(
+                        "--analysis", "max_torque", *args,
+                        "--velocity", str(speed["velocity"]))
+                    self.assertLimitingFactor(result, "back_emf")
+                    self.assertAlmostEqual(result["torque"], torque, places=2)
+
+    def test_loaded_max_velocity_with_gear_reduction(self):
+        """The loaded velocity limit scales with the gear reduction."""
+        args = ["--analysis", "max_velocity", "--controller", "moteus-r4",
+                *self.LOADED_SPEED_MOTOR]
+        direct = self.run_mpat_json(*args, "--torque", "0.37")
+        geared = self.run_mpat_json(
+            *args, "--torque", "3.7", "--gear_reduction", "10")
+        self.assertLimitingFactor(geared, "back_emf")
+        self.assertAlmostEqual(
+            geared["velocity"] * 10, direct["velocity"], places=4)
+
+    def test_operating_point_beyond_loaded_max_velocity(self):
+        """An operating point between the loaded and unloaded velocity
+        limits is infeasible, and one below the loaded limit is not."""
+        args = ["--controller", "moteus-r4", *self.LOADED_SPEED_MOTOR,
+                "--torque", "0.37"]
+        limit = self.run_mpat_json(
+            "--analysis", "max_velocity", *args)["velocity"]
+        below = self.run_mpat_json(
+            "--analysis", "operating_point", *args,
+            "--velocity", str(limit - 0.5))
+        above = self.run_mpat_json(
+            "--analysis", "operating_point", *args,
+            "--velocity", str(limit + 0.5))
+        self.assertIsNone(below.get("infeasible_reason"))
+        self.assertFieldEqual(above, "infeasible_reason", "back_emf")
+
+    def test_loaded_max_velocity_torque_beyond_stall(self):
+        """When the resistive drop alone exceeds the supply at a stall,
+        the velocity limit is zero and flagged as infeasible."""
+        data = self.run_mpat_json(
+            "--analysis", "max_velocity", *self.IR_LIMITED_MOTOR,
+            "--torque", "2")
+        self.assertFieldEqual(data, "velocity", 0)
+        self.assertIn("infeasible_reason", data)
+
+    def test_max_torque_ignores_configured_torque(self):
+        """max_torque solves for the torque, so one left over in the
+        configuration does not change the result."""
+        args = ["--analysis", "max_torque", "--controller", "moteus-r4",
+                *self.LOADED_SPEED_MOTOR, "--velocity", "95"]
+        base = self.run_mpat_json(*args)
+        extra = self.run_mpat_json(*args, "--torque", "0.37")
+        self.assertIsNotNone(base)
+        self.assertEqual(base, extra)
+
     def test_torque_monotonically_decreases_with_speed(self):
         """The max torque should decrease monotonically with speed."""
         prev_torque = None
