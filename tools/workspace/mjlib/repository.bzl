@@ -20,6 +20,6 @@ def mjlib_repository(name):
     github_archive(
         name = name,
         repo = "mjbots/mjlib",
-        commit = "9c3837b37cf4e17c42fddae0c026568fb6e5498a",
-        sha256 = "482f758ade1dbf93c19da23f87330a37b8379add7f2c300789ee76509cc93b87",
+        commit = "fa2bf16b10e6ee64c8a5f795c5977b53024104e0",
+        sha256 = "d6502ba4cfd7fd29c71b3ec8491ad9e19ce60fef9aa30adee439a38df9d91bfe",
     )
