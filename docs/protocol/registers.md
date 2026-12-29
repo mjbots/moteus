@@ -820,7 +820,7 @@ is used for integral types.
 
 Mode: Read/write
 
-The current output PWM value for the given pin on Aux1.  PWM mapping
+The current output PWM value for the given pin on Aux2.  PWM mapping
 is used for integral types.
 
 ### 0x100 - Model Number
