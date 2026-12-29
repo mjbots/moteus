@@ -57,6 +57,22 @@ class FdcanusbTest(FdcanusbTestBase):
                 self.assertEqual(flags, ['B', 'F'])
         self.run_async(test())
 
+    def test_transaction_after_synchronous_construction(self):
+        # The first operation may be a transaction, before send_frame
+        # or receive_frame have had a chance to start the reader.
+        dut = fdcanusb.FdcanusbDevice()
+        self.mock_serial.queue_response(b"OK\nrcv 0185 240401 F\n")
+        request = TransportDevice.Request(
+            frame=fdcanusb.Frame(0x105, b'4567'),
+            frame_filter=lambda f: f.arbitration_id == 0x185)
+
+        try:
+            self.run_async(dut.transaction([request]))
+            self.assertEqual(
+                [f.data for f in request.responses], [b'\x24\x04\x01'])
+        finally:
+            dut.close()
+
     def test_transaction(self):
         async def test():
             async with fdcanusb.FdcanusbDevice() as dut:
@@ -156,6 +172,12 @@ class FdcanusbTest(FdcanusbTestBase):
             with self.assertRaisesRegex(RuntimeError, 'event loop'):
                 loop2.run_until_complete(
                     asyncio.wait_for(dut.receive_frame(), timeout=1.0))
+            request = TransportDevice.Request(
+                frame=fdcanusb.Frame(0x105, b'4567'))
+            with self.assertRaisesRegex(RuntimeError, 'event loop'):
+                loop2.run_until_complete(
+                    asyncio.wait_for(dut.transaction([request]), timeout=1.0))
+            self.assertEqual(self.mock_serial.write_data, b'')
         finally:
             loop2.close()
 

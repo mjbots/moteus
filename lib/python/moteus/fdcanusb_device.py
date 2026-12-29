@@ -261,9 +261,11 @@ class FdcanusbDevice(TransportDevice):
     def _start_reader(self):
         self._running = True
         try:
-            self._reader_task = asyncio.create_task(self._reader_loop())
+            loop = asyncio.get_running_loop()
         except RuntimeError:
-            self._reader_task = None
+            # Defer reader creation until the first async operation.
+            return
+        self._reader_task = loop.create_task(self._reader_loop())
 
     async def _ensure_reader_started(self):
         if self._reader_task and self._reader_task.done():
@@ -565,6 +567,8 @@ class FdcanusbDevice(TransportDevice):
         # We do not support child devices.
         assert not any([request.child_device is not None
                         for request in requests])
+
+        await self._ensure_reader_started()
 
         def make_subscription(request):
             future = asyncio.Future()
