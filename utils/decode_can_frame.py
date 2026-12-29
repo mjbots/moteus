@@ -16,8 +16,14 @@
 
 import argparse
 import enum
-import moteus
+import math
+import os
 import struct
+import sys
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(SCRIPT_DIR, '..', 'lib', 'python'))  # for moteus
+import moteus
 
 class Command(enum.IntEnum):
     WRITE_REGISTERS = 0x00
@@ -107,114 +113,6 @@ def format_reg(reg):
         # register, or a capture from a newer firmware).
         return f'0x{reg:03x}'
 
-def IsNan(typecode, value):
-    if typecode == Type.INT8 and value == -(2**7):
-        return True
-    elif typecode == Type.INT16 and value == -(2**15):
-        return True
-    elif typecode == Type.INT32 and value == -(2**31):
-        return True
-    return False
-
-
-def format_scaled(typecode, value, int8_scale, int16_scale, int32_scale):
-    if IsNan(typecode, value):
-        return f'{value} (NaN)'
-    if typecode == Type.INT8:
-        return f'{value} ({value * int8_scale})'
-    elif typecode == Type.INT16:
-        return f'{value} ({value * int16_scale})'
-    elif typecode == Type.INT32:
-        return f'{value} ({value * int32_scale})'
-    else:
-        return f'{value}'
-
-class ScaleType:
-    def __init__(self, registers, int8_scale, int16_scale, int32_scale):
-        self.registers = registers
-        self.int8_scale = int8_scale
-        self.int16_scale = int16_scale
-        self.int32_scale = int32_scale
-
-SCALE_TYPES = [
-    ScaleType([moteus.Register.POSITION,
-               moteus.Register.ABS_POSITION,
-               moteus.Register.COMMAND_POSITION,
-               moteus.Register.COMMAND_STOP_POSITION,
-               moteus.Register.COMMAND_WITHIN_LOWER_BOUND,
-               moteus.Register.ENCODER_0_POSITION,
-               moteus.Register.ENCODER_1_POSITION,
-               moteus.Register.ENCODER_2_POSITION,],
-              0.01, 0.0001, 0.00001),
-    ScaleType([moteus.Register.VELOCITY,
-               moteus.Register.COMMAND_VELOCITY,
-               moteus.Register.COMMAND_VELOCITY_LIMIT,
-               moteus.Register.ENCODER_0_VELOCITY,
-               moteus.Register.ENCODER_1_VELOCITY,
-               moteus.Register.ENCODER_2_VELOCITY,],
-              0.1, 0.00025, 0.00001),
-    ScaleType([moteus.Register.TORQUE,
-               moteus.Register.COMMAND_FEEDFORWARD_TORQUE,
-               moteus.Register.COMMAND_POSITION_MAX_TORQUE,
-               moteus.Register.POSITION_FEEDFORWARD,
-               moteus.Register.POSITION_COMMAND,
-               moteus.Register.COMMAND_WITHIN_FEEDFORWARD_TORQUE,
-               moteus.Register.COMMAND_WITHIN_MAX_TORQUE],
-              0.5, 0.01, 0.001),
-    ScaleType([moteus.Register.Q_CURRENT,
-               moteus.Register.D_CURRENT,
-               moteus.Register.COMMAND_Q_CURRENT,
-               moteus.Register.COMMAND_D_CURRENT],
-              1.0, 0.1, 0.001),
-    ScaleType([moteus.Register.VOLTAGE,
-               moteus.Register.VOLTAGE_PHASE_A,
-               moteus.Register.VOLTAGE_PHASE_B,
-               moteus.Register.VOLTAGE_PHASE_C,
-               moteus.Register.VFOC_VOLTAGE,
-               moteus.Register.VOLTAGEDQ_D,
-               moteus.Register.VOLTAGEDQ_Q,
-               moteus.Register.COMMAND_FIXED_VOLTAGE_OVERRIDE],
-              0.5, 0.1, 0.001),
-    ScaleType([moteus.Register.TEMPERATURE],
-              1.0, 0.1, 0.001),
-    ScaleType([moteus.Register.PWM_PHASE_A,
-               moteus.Register.PWM_PHASE_B,
-               moteus.Register.PWM_PHASE_C,
-               moteus.Register.COMMAND_KP_SCALE,
-               moteus.Register.COMMAND_KD_SCALE,
-               moteus.Register.COMMAND_WITHIN_KP_SCALE,
-               moteus.Register.COMMAND_WITHIN_KD_SCALE,
-               moteus.Register.AUX1_PWM1,
-               moteus.Register.AUX1_PWM2,
-               moteus.Register.AUX1_PWM3,
-               moteus.Register.AUX1_PWM4,
-               moteus.Register.AUX1_PWM5,
-               moteus.Register.AUX2_PWM1,
-               moteus.Register.AUX2_PWM2,
-               moteus.Register.AUX2_PWM3,
-               moteus.Register.AUX2_PWM4,
-               moteus.Register.AUX2_PWM5,
-               ],
-              1.0 / 127.0, 1.0 / 32767.0, 1.0 / 2147483647.0),
-    ScaleType([moteus.Register.COMMAND_ACCEL_LIMIT,
-               moteus.Register.COMMAND_ACCELERATION],
-              0.05, 0.001, 0.00001),
-    ScaleType([moteus.Register.COMMAND_JERK_LIMIT],
-              10.0, 0.1, 0.001),
-    ScaleType([moteus.Register.COMMAND_TIMEOUT,
-               moteus.Register.COMMAND_WITHIN_TIMEOUT],
-              0.01, 0.001, 0.000001),
-    ScaleType([moteus.Register.POWER,],
-              10.0, 0.05, 0.0001),
-    ScaleType([moteus.Register.AUX1_PWM_INPUT_PERIOD,
-               moteus.Register.AUX1_PWM_INPUT_DUTY_CYCLE,
-               moteus.Register.AUX2_PWM_INPUT_PERIOD,
-               moteus.Register.AUX2_PWM_INPUT_DUTY_CYCLE,],
-              1.0, 1.0, 1.0),
-]
-
-
-
 def format_value(reg, typecode, value):
     if reg == 0:
         try:
@@ -223,13 +121,24 @@ def format_value(reg, typecode, value):
             return f'{value}'
         except TypeError:
             return f'{value}'
-    for scale_type in SCALE_TYPES:
-        if reg in scale_type.registers:
-            return format_scaled(typecode, value,
-                                 scale_type.int8_scale,
-                                 scale_type.int16_scale,
-                                 scale_type.int32_scale)
-    return f'{value}'
+
+    if typecode == Type.F32 and not math.isfinite(value):
+        return f'{value}'
+
+    scaled = moteus.scale_register(reg, typecode, value)
+
+    # Registers without any scaling are returned as integers.
+    if not isinstance(scaled, float):
+        return f'{value}'
+
+    if math.isnan(scaled):
+        return f'{value} (NaN)'
+
+    # Most floating point values are already in their final units.
+    if typecode == Type.F32 and scaled == value:
+        return f'{value}'
+
+    return f'{value} ({scaled})'
 
 
 def main():
