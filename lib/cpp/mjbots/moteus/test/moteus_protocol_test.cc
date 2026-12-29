@@ -206,6 +206,62 @@ BOOST_AUTO_TEST_CASE(GenericQueryParse) {
   BOOST_TEST(result.values[6].value == 64.0);
 }
 
+BOOST_AUTO_TEST_CASE(GenericQueryParseScaling) {
+  const uint8_t data[] = {
+    0x21, 0x18, 0x7f,  // vfoc theta, int8
+    0x25, 0x18, 0xff, 0x7f,  // vfoc theta, int16
+    0x29, 0x18, 0xff, 0xff, 0xff, 0x7f,  // vfoc theta, int32
+    0x2d, 0x18, 0x00, 0x00, 0x80, 0x3f,  // vfoc theta, float
+    0x21, 0x1e, 0x14,  // vfoc theta rate, int8
+    0x25, 0x1e, 0x40, 0x1f,  // vfoc theta rate, int16
+    0x29, 0x1e, 0x40, 0x0d, 0x03, 0x00,  // vfoc theta rate, int32
+    0x24, 0x04, 0x72,
+    0xe8, 0x03,  // aux1 pwm input period
+    0xff, 0x7f,  // aux1 pwm input duty cycle
+    0xd0, 0x07,  // aux2 pwm input period
+    0x01, 0x80,  // aux2 pwm input duty cycle
+    0x24, 0x04, 0xb0, 0x02,
+    0x88, 0x13,  // set output nearest
+    0x78, 0xec,  // set output exact
+    0x01, 0x00,  // require reindex
+    0x02, 0x00,  // recapture position velocity
+    0x2d, 0x1e, 0x00, 0x00, 0x00, 0x3f,  // vfoc theta rate, float
+  };
+
+  const auto result = moteus::GenericQuery::Parse(data, sizeof(data));
+
+  const struct {
+    int16_t register_number;
+    double value;
+  } expected[] = {
+    { moteus::Register::kVFocTheta, M_PI },
+    { moteus::Register::kVFocTheta, M_PI },
+    { moteus::Register::kVFocTheta, M_PI },
+    { moteus::Register::kVFocTheta, M_PI },
+    { moteus::Register::kVFocThetaRate, 2.0 * M_PI },
+    { moteus::Register::kVFocThetaRate, 2.0 * M_PI },
+    { moteus::Register::kVFocThetaRate, 2.0 * M_PI },
+    { moteus::Register::kAux1PwmInputPeriod, 1000.0 },
+    { moteus::Register::kAux1PwmInputDutyCycle, 1.0 },
+    { moteus::Register::kAux2PwmInputPeriod, 2000.0 },
+    { moteus::Register::kAux2PwmInputDutyCycle, -1.0 },
+    { moteus::Register::kSetOutputNearest, 0.5 },
+    { moteus::Register::kSetOutputExact, -0.5 },
+    { moteus::Register::kRequireReindex, 1.0 },
+    { moteus::Register::kRecapturePositionVelocity, 2.0 },
+    { moteus::Register::kVFocThetaRate, 0.5 * M_PI },
+  };
+
+  int index = 0;
+  for (const auto& item : expected) {
+    BOOST_TEST(result.values[index].register_number == item.register_number);
+    BOOST_TEST(result.values[index].value == item.value,
+               boost::test_tools::tolerance(1e-9));
+    index++;
+  }
+  BOOST_TEST(result.values[index].register_number == -1);
+}
+
 BOOST_AUTO_TEST_CASE(PositionDefaults) {
   moteus::CanData frame;
   moteus::WriteCanData write_frame(&frame);

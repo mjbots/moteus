@@ -98,6 +98,8 @@ Erroneous release with no changelog
 - `lib/python/examples/ruckig_multiservo.py` commands the acceleration of the trajectory along with its position and velocity, and gives each servo jerk, acceleration, and velocity limits.  `--no-acceleration` restores the previous behavior for older firmware.
 - Fix "TypeError: exceptions must derive from BaseException" when using the default transport from more than one event loop, for instance by calling asyncio.run() more than once.  A new default transport is now created once the event loop of the previous one has finished.
 - The minimum supported python version is now 3.9 (moteus and moteus_gui).  Earlier versions could already not satisfy the scipy dependency (3.7), or had no working moteus_pi3hat package (3.8).
+- `parse_registers` and `scale_register` now scale integer values of the phase PWM, phase voltage, voltage FOC, DQ voltage, commanded current, fixed current override, and set output registers, instead of returning raw counts.
+- **Changed units:** `parse_registers` and `scale_register` now report the voltage FOC theta and theta rate registers (0x018 and 0x01e) in radians and radians/s for all resolutions, matching the arguments of `make_vfoc`.  F32 values were previously divided by pi, so they are now larger by a factor of pi.
 
 ### 1.1.3 - 2026-11-07
 
@@ -138,6 +140,8 @@ Erroneous release with no changelog
 ### Unreleased
 
 - Added `jerk_limit` and `acceleration` to `PositionMode::Command` and `PositionMode::Format`.
+- Fixed the scaling of the PWM input duty cycle and set output registers when parsed through `GenericQuery` or `Query::Result::extra`.  Previously they were treated as integers, which also truncated floating point values.
+- **Changed units:** the voltage FOC theta and theta rate registers (0x018 and 0x01e), when parsed through `GenericQuery` or `Query::Result::extra`, are now reported in radians and radians/s for all resolutions, matching `VFOCMode::Command`.  Floating point values were previously divided by pi, so theta is now larger by a factor of pi.  Integer theta values were already in radians.  Theta rate was previously treated as an integer, which also truncated floating point values.
 
 ### 1.0.0 - 2026-05-28
 
@@ -155,6 +159,14 @@ version and are released together.
   options and setpoints.
 - Added `PositionCommand::acceleration` and the `CommandAcceleration`
   register (0x02e).
+- Fixed the scaling of integer values in `QueryResult::extra` for the
+  analog input, PWM output, set output, and stay-within torque and gain
+  scale registers.  Previously they were returned as raw counts.
+- **Changed units:** the voltage FOC theta and theta rate registers
+  (0x018 and 0x01e) in `QueryResult::extra` are now reported in radians
+  and radians/s for all resolutions, matching `VFOCCommand`.  Float
+  values were previously divided by pi, so they are now larger by a
+  factor of pi.
 
 ### 0.5.5 - 2026-09-04
 

@@ -282,6 +282,23 @@ class MoteusTest(unittest.TestCase):
         self.assertEqual(parsed.id, 1)
         self.assertEqual(parsed.data, b'DEFG')
 
+    def test_vfoc_theta_round_trip(self):
+        for resolution, delta in [(mot.mp.INT8, 0.02),
+                                  (mot.mp.INT16, 0.001),
+                                  (mot.mp.INT32, 0.0001),
+                                  (mot.mp.F32, 0.00001)]:
+            vfoc_resolution = mot.VFOCResolution()
+            vfoc_resolution.theta = resolution
+            vfoc_resolution.theta_rate = resolution
+            dut = mot.Controller(vfoc_resolution=vfoc_resolution)
+            data = dut.make_vfoc(
+                theta=0.5 * math.pi, voltage=2.0, theta_rate=2 * math.pi).data
+            command = mot.parse_registers(data).command
+            self.assertAlmostEqual(
+                command[mot.Register.VFOC_THETA], 0.5 * math.pi, delta=delta)
+            self.assertAlmostEqual(
+                command[mot.Register.VFOC_THETA_RATE], 2 * math.pi, delta=delta)
+
     def test_make_vfoc(self):
         dut = mot.Controller()
         result = dut.make_vfoc(theta = math.pi, voltage=2.0, theta_rate = 2 * math.pi)

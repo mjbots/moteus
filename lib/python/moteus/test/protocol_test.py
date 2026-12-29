@@ -101,6 +101,70 @@ class ProtocolTest(unittest.TestCase):
             protocol.scale_register(protocol.Register.COMMAND_POSITION, mp.INT16, 10000),
             1.0)
 
+    def test_parse_command_currents(self):
+        # make_current with INT16 resolutions, Q before D.
+        data = bytes.fromhex('01 00 09 06 1c 7d 00 d3 ff')
+        cmd = protocol.parse_registers(data).command
+        self.assertAlmostEqual(cmd[protocol.Register.COMMAND_Q_CURRENT], 12.5)
+        self.assertAlmostEqual(cmd[protocol.Register.COMMAND_D_CURRENT], -4.5)
+
+        # make_position with an INT32 fixed current override.
+        data = bytes.fromhex('01 00 0a 09 2c e2 04 00 00')
+        cmd = protocol.parse_registers(data).command
+        self.assertAlmostEqual(
+            cmd[protocol.Register.COMMAND_FIXED_CURRENT_OVERRIDE], 1.25)
+        reply = protocol.parse_registers(bytes.fromhex('25 2c 00 80')).response
+        self.assertTrue(math.isnan(
+            reply[protocol.Register.COMMAND_FIXED_CURRENT_OVERRIDE]))
+
+    def test_parse_phase_pwm_and_voltage(self):
+        # REPLY INT8, three entries in each group, including a NaN sentinel.
+        data = bytes([0x23, 0x10, 0x00, 0x40, 0x7f,
+                      0x23, 0x14, 0x03, 0xfd, 0x80,
+                      0x23, 0x19, 0x09, 0x04, 0xfe])
+        reply = protocol.parse_registers(data).response
+        self.assertEqual(reply[0x10], 0.0)
+        self.assertAlmostEqual(reply[0x11], 64 / 127)
+        self.assertEqual(reply[0x12], 1.0)
+        self.assertEqual(reply[0x14], 1.5)
+        self.assertEqual(reply[0x15], -1.5)
+        self.assertTrue(math.isnan(reply[0x16]))
+        self.assertEqual(reply[0x19], 4.5)
+        self.assertEqual(reply[0x1a], 2.0)
+        self.assertEqual(reply[0x1b], -1.0)
+
+    def test_scale_vfoc_theta(self):
+        R = protocol.Register
+        for resolution, value in [(mp.INT8, 127),
+                                  (mp.INT16, 32767),
+                                  (mp.INT32, 2147483647),
+                                  (mp.F32, 1.0)]:
+            self.assertAlmostEqual(
+                protocol.scale_register(R.VFOC_THETA, resolution, value),
+                math.pi)
+
+        for resolution, value in [(mp.INT8, 20),
+                                  (mp.INT16, 8000),
+                                  (mp.INT32, 200000),
+                                  (mp.F32, 2.0)]:
+            self.assertAlmostEqual(
+                protocol.scale_register(R.VFOC_THETA_RATE, resolution, value),
+                2.0 * math.pi)
+
+        for register in [R.VFOC_THETA, R.VFOC_THETA_RATE]:
+            self.assertTrue(math.isnan(
+                protocol.scale_register(register, mp.INT16, -32768)))
+
+    def test_scale_set_output(self):
+        for register in [protocol.Register.SET_OUTPUT_NEAREST,
+                         protocol.Register.SET_OUTPUT_EXACT]:
+            for resolution, value in [(mp.INT8, -50),
+                                      (mp.INT16, -5000),
+                                      (mp.INT32, -50000),
+                                      (mp.F32, -0.5)]:
+                self.assertAlmostEqual(
+                    protocol.scale_register(register, resolution, value), -0.5)
+
     def test_parse_registers_response(self):
         # 0x25 = REPLY INT16, count 1, register 0x01 (POSITION), value 100
         data = bytes([0x25, 0x01, 0x64, 0x00])

@@ -458,6 +458,7 @@ class MultiplexParser {
   static constexpr int8_t kPower = 10;
   static constexpr int8_t kAcceleration = 11;
   static constexpr int8_t kJerk = 12;
+  static constexpr int8_t kThetaRate = 13;
 
   double ReadConcrete(Resolution res, int8_t concrete_type) {
 #ifndef ARDUINO
@@ -478,6 +479,7 @@ class MultiplexParser {
       10.0, 0.05, 0.0001,      // kPower
       0.05, 0.001, 0.00001,    // kAcceleration
       10.0, 0.1, 0.001,        // kJerk
+      0.1 * M_PI, 0.00025 * M_PI, 0.00001 * M_PI,  // kThetaRate
     };
 
 #ifndef ARDUINO
@@ -501,7 +503,12 @@ class MultiplexParser {
         return Nanify<int32_t>(Read<int32_t>()) * int32_scale;
       }
       case Resolution::kFloat: {
-        return Read<float>();
+        // The theta types are divided by pi on the wire for all
+        // resolutions, including floating point.
+        const double float_scale =
+            (concrete_type == kTheta || concrete_type == kThetaRate) ?
+            M_PI : 1.0;
+        return Read<float>() * float_scale;
       }
       default: {
         break;

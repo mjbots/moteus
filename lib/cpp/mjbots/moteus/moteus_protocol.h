@@ -131,6 +131,8 @@ enum Register : uint16_t {
   kCommandQCurrent = 0x01c,
   kCommandDCurrent = 0x01d,
 
+  kVFocThetaRate = 0x01e,
+
   kCommandPosition = 0x020,
   kCommandVelocity = 0x021,
   kCommandFeedforwardTorque = 0x022,
@@ -662,6 +664,8 @@ struct Query {
       { R::kCommandQCurrent, 2, MP::kCurrent, },
       // { R::kCommandDCurrent, 1, MP::kCurrent, },
 
+      { R::kVFocThetaRate, 1, MP::kThetaRate, },
+
       { R::kCommandPosition, 1, MP::kPosition, },
       { R::kCommandVelocity, 1, MP::kVelocity, },
       { R::kCommandFeedforwardTorque, 1, MP::kTorque, },
@@ -731,6 +735,11 @@ struct Query {
       { R::kMillisecondCounter, 2, MP::kInt, },
       // { R::kClockTrim, 1, MP::kInt, },
 
+      { R::kAux1PwmInputPeriod, 1, MP::kInt, },
+      { R::kAux1PwmInputDutyCycle, 1, MP::kPwm, },
+      { R::kAux2PwmInputPeriod, 1, MP::kInt, },
+      { R::kAux2PwmInputDutyCycle, 1, MP::kPwm, },
+
       { R::kAux1Pwm1, 10, MP::kPwm },
       // { R::kAux1Pwm2, 1, MP::kPwm },
       // { R::kAux1Pwm3, 1, MP::kPwm },
@@ -747,9 +756,9 @@ struct Query {
       // { R::kSerialNumber2, 1, MP::kInt, },
       // { R::kSerialNumber3, 1, MP::kInt, },
 
-      { R::kSetOutputNearest, 3, MP::kInt, },
-      // { R::kSetOutputExact, 1, MP::kInt, },
-      // { R::kRequireReindex, 1, MP::kInt, },
+      { R::kSetOutputNearest, 2, MP::kPosition, },
+      // { R::kSetOutputExact, 1, MP::kPosition, },
+      { R::kRequireReindex, 2, MP::kInt, },
       // { R::kRecapturePositionVelocity, 1, MP::kInt, }
 
       { R::kDriverFault1, 2, MP::kInt, },

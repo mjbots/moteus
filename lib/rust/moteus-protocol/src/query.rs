@@ -474,17 +474,26 @@ impl QueryResult {
 /// Parses a generic register value based on register number.
 fn parse_generic(register: u16, value: Value) -> f32 {
     use crate::scaling;
+    use core::f32::consts::PI;
 
     // Determine scaling based on register
     let reg = Register::from_address(register);
 
     let scaling = match reg {
+        // The theta registers are divided by pi on the wire for all
+        // resolutions, including float.  Report radians and radians/s
+        // to match `VFOCCommand`.
+        Some(Register::VFocTheta) => return value.to_f32(&scaling::PWM) * PI,
+        Some(Register::VFocThetaRate) => return value.to_f32(&scaling::VELOCITY) * PI,
+
         Some(Register::Position)
         | Some(Register::AbsPosition)
         | Some(Register::CommandPosition)
         | Some(Register::CommandStopPosition)
         | Some(Register::CommandStayWithinLowerBound)
         | Some(Register::CommandStayWithinUpperBound)
+        | Some(Register::SetOutputNearest)
+        | Some(Register::SetOutputExact)
         | Some(Register::ControlPosition)
         | Some(Register::ControlPositionError)
         | Some(Register::Encoder0Position)
@@ -503,6 +512,8 @@ fn parse_generic(register: u16, value: Value) -> f32 {
         Some(Register::Torque)
         | Some(Register::CommandFeedforwardTorque)
         | Some(Register::CommandPositionMaxTorque)
+        | Some(Register::CommandStayWithinFeedforwardTorque)
+        | Some(Register::CommandStayWithinPositionMaxTorque)
         | Some(Register::ControlTorque)
         | Some(Register::ControlTorqueError)
         | Some(Register::PositionKp)
@@ -541,9 +552,32 @@ fn parse_generic(register: u16, value: Value) -> f32 {
         Some(Register::CommandKpScale)
         | Some(Register::CommandKdScale)
         | Some(Register::CommandIlimitScale)
+        | Some(Register::CommandStayWithinKpScale)
+        | Some(Register::CommandStayWithinKdScale)
+        | Some(Register::CommandStayWithinIlimitScale)
         | Some(Register::PwmPhaseA)
         | Some(Register::PwmPhaseB)
         | Some(Register::PwmPhaseC)
+        | Some(Register::Aux1AnalogIn1)
+        | Some(Register::Aux1AnalogIn2)
+        | Some(Register::Aux1AnalogIn3)
+        | Some(Register::Aux1AnalogIn4)
+        | Some(Register::Aux1AnalogIn5)
+        | Some(Register::Aux2AnalogIn1)
+        | Some(Register::Aux2AnalogIn2)
+        | Some(Register::Aux2AnalogIn3)
+        | Some(Register::Aux2AnalogIn4)
+        | Some(Register::Aux2AnalogIn5)
+        | Some(Register::Aux1Pwm1)
+        | Some(Register::Aux1Pwm2)
+        | Some(Register::Aux1Pwm3)
+        | Some(Register::Aux1Pwm4)
+        | Some(Register::Aux1Pwm5)
+        | Some(Register::Aux2Pwm1)
+        | Some(Register::Aux2Pwm2)
+        | Some(Register::Aux2Pwm3)
+        | Some(Register::Aux2Pwm4)
+        | Some(Register::Aux2Pwm5)
         | Some(Register::Aux1PwmInputDutyCycle)
         | Some(Register::Aux2PwmInputDutyCycle) => &scaling::PWM,
 
@@ -657,5 +691,148 @@ mod tests {
         assert!((result.get_extra(0x100).unwrap() - 100.0).abs() < 0.001);
         assert_eq!(result.get_extra(0x102).unwrap() as i32, 12345);
         assert!(result.get_extra(0x999).is_none());
+    }
+
+    #[test]
+    fn test_vfoc_theta_round_trip() {
+        use crate::command::{VFOCCommand, VFOCFormat};
+        use core::f32::consts::PI;
+
+        for (resolution, tolerance) in [
+            (Resolution::Int8, 0.02),
+            (Resolution::Int16, 0.001),
+            (Resolution::Int32, 0.0001),
+            (Resolution::Float, 0.00001),
+        ] {
+            let command = VFOCCommand {
+                theta: PI / 2.0,
+                voltage: 2.0,
+                theta_rate: Some(2.0 * PI),
+            };
+            let format = VFOCFormat {
+                theta: resolution,
+                voltage: Resolution::Float,
+                theta_rate: resolution,
+            };
+            let mut frame = CanFdFrame::new();
+            command.serialize(&mut frame, &format);
+
+            let result = QueryResult::parse(&frame);
+            let theta = result.get_extra(Register::VFocTheta.address()).unwrap();
+            let theta_rate = result.get_extra(Register::VFocThetaRate.address()).unwrap();
+            assert!((theta - PI / 2.0).abs() < tolerance, "{theta}");
+            assert!((theta_rate - 2.0 * PI).abs() < tolerance, "{theta_rate}");
+        }
+    }
+
+    #[test]
+    fn test_parse_generic_scaling() {
+        fn check(registers: &[core::ops::RangeInclusive<u16>], scaling: &scaling::Scaling) {
+            for register in registers.iter().cloned().flatten() {
+                for (value, expected) in [
+                    (Value::Int8(100), 100.0 * scaling.int8),
+                    (Value::Int16(100), 100.0 * scaling.int16),
+                    (Value::Int32(100), 100.0 * scaling.int32),
+                    (Value::Float(0.25), 0.25),
+                ] {
+                    assert_eq!(
+                        parse_generic(register, value),
+                        expected,
+                        "register 0x{register:03x} {value:?}"
+                    );
+                }
+            }
+        }
+
+        check(
+            &[
+                0x001..=0x001,
+                0x006..=0x006,
+                0x020..=0x020,
+                0x026..=0x026,
+                0x038..=0x038,
+                0x03b..=0x03b,
+                0x040..=0x041,
+                0x050..=0x050,
+                0x052..=0x052,
+                0x054..=0x054,
+                0x130..=0x131,
+            ],
+            &scaling::POSITION,
+        );
+        check(
+            &[
+                0x002..=0x002,
+                0x021..=0x021,
+                0x028..=0x028,
+                0x039..=0x039,
+                0x03c..=0x03c,
+                0x051..=0x051,
+                0x053..=0x053,
+                0x055..=0x055,
+            ],
+            &scaling::VELOCITY,
+        );
+        check(
+            &[
+                0x003..=0x003,
+                0x022..=0x022,
+                0x025..=0x025,
+                0x030..=0x034,
+                0x03a..=0x03a,
+                0x03d..=0x03d,
+                0x042..=0x042,
+                0x045..=0x045,
+            ],
+            &scaling::TORQUE,
+        );
+        check(
+            &[0x004..=0x005, 0x01c..=0x01d, 0x02c..=0x02c],
+            &scaling::CURRENT,
+        );
+        check(&[0x007..=0x007], &scaling::POWER);
+        check(&[0x00a..=0x00a, 0x00e..=0x00e], &scaling::TEMPERATURE);
+        check(
+            &[0x00d..=0x00d, 0x014..=0x016, 0x019..=0x01b, 0x02a..=0x02a],
+            &scaling::VOLTAGE,
+        );
+        check(
+            &[
+                0x010..=0x012,
+                0x023..=0x024,
+                0x02b..=0x02b,
+                0x043..=0x044,
+                0x047..=0x047,
+                0x060..=0x064,
+                0x068..=0x06c,
+                0x073..=0x073,
+                0x075..=0x075,
+                0x076..=0x07f,
+            ],
+            &scaling::PWM,
+        );
+        check(&[0x027..=0x027, 0x046..=0x046], &scaling::TIME);
+        check(&[0x029..=0x029, 0x02e..=0x02e], &scaling::ACCELERATION);
+        check(&[0x02f..=0x02f], &scaling::JERK);
+        check(
+            &[
+                0x000..=0x000,
+                0x00b..=0x00c,
+                0x00f..=0x00f,
+                0x02d..=0x02d,
+                0x048..=0x048,
+                0x058..=0x058,
+                0x05c..=0x05f,
+                0x070..=0x072,
+                0x074..=0x074,
+                0x100..=0x102,
+                0x110..=0x110,
+                0x120..=0x122,
+                0x132..=0x133,
+                0x140..=0x141,
+                0x150..=0x158,
+            ],
+            &scaling::INT,
+        );
     }
 }

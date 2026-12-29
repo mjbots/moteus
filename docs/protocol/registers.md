@@ -283,7 +283,11 @@ B, and C.  If unspecified, 0.0 is used.
 Mode: Read/write
 
 When in Voltage Foc mode, this controls the desired electrical phase.
-Integral types use the PWM mapping.  If unspecified, 0.0 is used.
+The value is the phase in radians divided by pi, for both floating point
+and integral types.  Integral types use the PWM mapping.  If
+unspecified, 0.0 is used.
+
+The client libraries accept and report this register in radians.
 
 ### 0x019 - Voltage FOC Voltage
 
@@ -326,7 +330,12 @@ set to 0.  If unspecified, 0.0 is used.
 Mode: Read/write
 
 When in Voltage Foc mode, this controls the rate of change of
-electrical phase.  Integral types use the velocity mapping.
+electrical phase.  The value is the rate in radians per second divided
+by pi, for both floating point and integral types.  Integral types use
+the velocity mapping.
+
+The client libraries accept and report this register in radians per
+second.
 
 
 ### 0x020 - Position command
