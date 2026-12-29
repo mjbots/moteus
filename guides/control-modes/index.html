@@ -2614,8 +2614,7 @@ so that it too is approached without exceeding the jerk limit.</p>
 <h3 id="accelerating-targets">Accelerating targets<a class="headerlink" href="#accelerating-targets" title="Permanent link">&para;</a></h3>
 <p>A position mode command may also give an acceleration, in which case
 the commanded velocity changes at that rate until it reaches the
-velocity limit.  The target is then the trajectory <code>x = x_c + v_c * t
-+ 0.5 * a_c * t^2</code>, rather than a point moving at a constant velocity.</p>
+velocity limit.  The target is then the trajectory <code>x = x_c + v_c * t + 0.5 * a_c * t^2</code>, rather than a point moving at a constant velocity.</p>
 <p>When a jerk limit is set, the trajectory moteus generates joins that
 target with matching acceleration.  A host can thus send a sequence of
 position, velocity, and acceleration commands which describe segments

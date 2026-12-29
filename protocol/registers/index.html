@@ -5023,7 +5023,10 @@ B, and C.  If unspecified, 0.0 is used.</p>
 <h3 id="0x018-voltage-foc-theta">0x018 - Voltage FOC Theta<a class="headerlink" href="#0x018-voltage-foc-theta" title="Permanent link">&para;</a></h3>
 <p>Mode: Read/write</p>
 <p>When in Voltage Foc mode, this controls the desired electrical phase.
-Integral types use the PWM mapping.  If unspecified, 0.0 is used.</p>
+The value is the phase in radians divided by pi, for both floating point
+and integral types.  Integral types use the PWM mapping.  If
+unspecified, 0.0 is used.</p>
+<p>The client libraries accept and report this register in radians.</p>
 <h3 id="0x019-voltage-foc-voltage">0x019 - Voltage FOC Voltage<a class="headerlink" href="#0x019-voltage-foc-voltage" title="Permanent link">&para;</a></h3>
 <p>Mode: Read/write</p>
 <p>When in Voltage Foc mode, this controls the desired applied phase
@@ -5048,7 +5051,11 @@ set to 0.  If unspecified, 0.0 is used.</p>
 <h3 id="0x1e-voltage-foc-theta-rate">0x1e - Voltage FOC Theta Rate<a class="headerlink" href="#0x1e-voltage-foc-theta-rate" title="Permanent link">&para;</a></h3>
 <p>Mode: Read/write</p>
 <p>When in Voltage Foc mode, this controls the rate of change of
-electrical phase.  Integral types use the velocity mapping.</p>
+electrical phase.  The value is the rate in radians per second divided
+by pi, for both floating point and integral types.  Integral types use
+the velocity mapping.</p>
+<p>The client libraries accept and report this register in radians per
+second.</p>
 <h3 id="0x020-position-command">0x020 - Position command<a class="headerlink" href="#0x020-position-command" title="Permanent link">&para;</a></h3>
 <p>Mode: Read/write</p>
 <p>When in Position mode, this controls the desired position.</p>
@@ -5372,7 +5379,7 @@ types) if no signal is detected.</p>
 is used for integral types.</p>
 <h3 id="0x07b0x07f-aux2-pwm-outputs">0x07b/0x07f - Aux2 PWM Outputs<a class="headerlink" href="#0x07b0x07f-aux2-pwm-outputs" title="Permanent link">&para;</a></h3>
 <p>Mode: Read/write</p>
-<p>The current output PWM value for the given pin on Aux1.  PWM mapping
+<p>The current output PWM value for the given pin on Aux2.  PWM mapping
 is used for integral types.</p>
 <h3 id="0x100-model-number">0x100 - Model Number<a class="headerlink" href="#0x100-model-number" title="Permanent link">&para;</a></h3>
 <p>Name: Model Number
