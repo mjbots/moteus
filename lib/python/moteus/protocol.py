@@ -366,6 +366,16 @@ def scale_register(register, resolution, value):
     elif (register >= Register.AUX1_PWM1 and
           register <= Register.AUX2_PWM5):
         return _scale_mapped(value, resolution, 1.0 / 127.0, 1.0 / 32767.0, 1.0 / 2147483647.0)
+    # Phase PWM, phase and d/q voltages, and commanded currents
+    elif Register.PWM_PHASE_A <= register <= Register.PWM_PHASE_C:
+        return _scale_mapped(value, resolution, 1.0 / 127.0, 1.0 / 32767.0, 1.0 / 2147483647.0)
+    elif (Register.VOLTAGE_PHASE_A <= register <= Register.VOLTAGE_PHASE_C or
+          Register.VFOC_VOLTAGE <= register <= Register.VOLTAGEDQ_Q):
+        return _scale_mapped(value, resolution, 0.5, 0.1, 0.001)
+    elif (register == Register.COMMAND_Q_CURRENT or
+          register == Register.COMMAND_D_CURRENT or
+          register == Register.COMMAND_FIXED_CURRENT_OVERRIDE):
+        return _scale_mapped(value, resolution, 1.0, 0.1, 0.001)
     # Command registers (0x020-0x02d)
     elif register == Register.COMMAND_POSITION:
         return _scale_mapped(value, resolution, 0.01, 0.0001, 0.00001)

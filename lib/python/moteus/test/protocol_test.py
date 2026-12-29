@@ -101,6 +101,38 @@ class ProtocolTest(unittest.TestCase):
             protocol.scale_register(protocol.Register.COMMAND_POSITION, mp.INT16, 10000),
             1.0)
 
+    def test_parse_command_currents(self):
+        # make_current with INT16 resolutions, Q before D.
+        data = bytes.fromhex('01 00 09 06 1c 7d 00 d3 ff')
+        cmd = protocol.parse_registers(data).command
+        self.assertAlmostEqual(cmd[protocol.Register.COMMAND_Q_CURRENT], 12.5)
+        self.assertAlmostEqual(cmd[protocol.Register.COMMAND_D_CURRENT], -4.5)
+
+        # make_position with an INT32 fixed current override.
+        data = bytes.fromhex('01 00 0a 09 2c e2 04 00 00')
+        cmd = protocol.parse_registers(data).command
+        self.assertAlmostEqual(
+            cmd[protocol.Register.COMMAND_FIXED_CURRENT_OVERRIDE], 1.25)
+        reply = protocol.parse_registers(bytes.fromhex('25 2c 00 80')).response
+        self.assertTrue(math.isnan(
+            reply[protocol.Register.COMMAND_FIXED_CURRENT_OVERRIDE]))
+
+    def test_parse_phase_pwm_and_voltage(self):
+        # REPLY INT8, three entries in each group, including a NaN sentinel.
+        data = bytes([0x23, 0x10, 0x00, 0x40, 0x7f,
+                      0x23, 0x14, 0x03, 0xfd, 0x80,
+                      0x23, 0x19, 0x09, 0x04, 0xfe])
+        reply = protocol.parse_registers(data).response
+        self.assertEqual(reply[0x10], 0.0)
+        self.assertAlmostEqual(reply[0x11], 64 / 127)
+        self.assertEqual(reply[0x12], 1.0)
+        self.assertEqual(reply[0x14], 1.5)
+        self.assertEqual(reply[0x15], -1.5)
+        self.assertTrue(math.isnan(reply[0x16]))
+        self.assertEqual(reply[0x19], 4.5)
+        self.assertEqual(reply[0x1a], 2.0)
+        self.assertEqual(reply[0x1b], -1.0)
+
     def test_parse_registers_response(self):
         # 0x25 = REPLY INT16, count 1, register 0x01 (POSITION), value 100
         data = bytes([0x25, 0x01, 0x64, 0x00])
