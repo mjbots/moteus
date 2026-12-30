@@ -90,8 +90,16 @@ python -m moteus.moteus_tool --fdcanusb /dev/ttyUSB0 -t 1 --info
 When integrating with the python library, you must manually construct a transport:
 
 ```python
-fdcanusb = moteus.Fdcanusb('/dev/ttyUSB0')
-c = moteus.Controller(id=1, transport=fdcanusb)
+import asyncio
+import moteus
+
+async def main():
+    fdcanusb = moteus.Fdcanusb('/dev/ttyUSB0')
+    c = moteus.Controller(id=1, transport=fdcanusb)
+    # ...
+
+if __name__ == '__main__':
+    asyncio.run(main())
 ```
 
 or for C++

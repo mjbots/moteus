@@ -56,6 +56,7 @@ If bus utilization or a high update rate is desired, an alternate API can be use
 ```python
 import argparse
 import asyncio
+import math
 import moteus
 
 async def main():
@@ -70,7 +71,7 @@ async def main():
 
     while True:
         results = await transport.cycle([
-           c1.make_position(position=math.nan, query=True)
+           c1.make_position(position=math.nan, query=True),
            c2.make_position(position=math.nan, query=True),
            ])
 
