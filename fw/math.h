@@ -68,7 +68,8 @@ inline int32_t RadiansToQ31(float x) {
   float mod = scaled - i;
   if (mod < 0) { mod += 1.0f; }
 
-  return static_cast<int32_t>(((mod > 0.5f) ? (mod - 1.0f) : mod) * 4294967296.0f);
+  // Use -pi for a half turn: +2^31 is outside the int32_t range.
+  return static_cast<int32_t>(((mod >= 0.5f) ? (mod - 1.0f) : mod) * 4294967296.0f);
 }
 
 namespace detail {
