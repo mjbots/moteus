@@ -62,6 +62,15 @@ BOOST_AUTO_TEST_CASE(WrapZeroToTwoPiTest) {
   }
 }
 
+BOOST_AUTO_TEST_CASE(RadiansToQ31Test) {
+  BOOST_TEST(RadiansToQ31(0.0f) == 0);
+  BOOST_TEST(RadiansToQ31(0.5f * kPi) == (1 << 30));
+  BOOST_TEST(RadiansToQ31(-0.5f * kPi) == -(1 << 30));
+  BOOST_TEST(RadiansToQ31(kPi) == std::numeric_limits<int32_t>::min());
+  BOOST_TEST(RadiansToQ31(-kPi) == std::numeric_limits<int32_t>::min());
+  BOOST_TEST(RadiansToQ31(k2Pi) == 0);
+}
+
 BOOST_AUTO_TEST_CASE(FastAtan2Test) {
   BOOST_TEST(FastAtan2(1, 0) == 1.57079637f);
   BOOST_TEST(FastAtan2(1, 0.5) == 1.10713387f);
