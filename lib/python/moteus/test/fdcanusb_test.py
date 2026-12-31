@@ -73,6 +73,61 @@ class FdcanusbTest(FdcanusbTestBase):
         finally:
             dut.close()
 
+    def test_reader_error_during_send(self):
+        async def test():
+            written = asyncio.Event()
+            self.mock_serial.add_write_hook(
+                b'can send', lambda *_: written.set())
+
+            async def read(*args, **kwargs):
+                await written.wait()
+                raise ConnectionError('read failed')
+
+            self.mock_serial.read = read
+            async with fdcanusb.FdcanusbDevice() as dut:
+                frame = fdcanusb.Frame(0x105, b'4567')
+                # One receiver, one sender waiting for OK, and one
+                # sender queued behind the command lock.
+                results = await asyncio.gather(
+                    dut.receive_frame(), dut.send_frame(frame),
+                    dut.send_frame(frame), return_exceptions=True)
+                for error in results:
+                    self.assertIsInstance(error, ConnectionError)
+                self.assertEqual(
+                    self.mock_serial.write_data.count(b'can send'), 1)
+
+        self.run_async(test())
+
+    def test_reader_error_after_ok(self):
+        async def test():
+            async with fdcanusb.FdcanusbDevice() as dut:
+                self.mock_serial.queue_response(b'OK\nunexpected\n')
+                request = TransportDevice.Request(
+                    frame=fdcanusb.Frame(0x105, b'4567'),
+                    frame_filter=lambda f: f.arbitration_id == 0x185)
+                with self.assertRaisesRegex(RuntimeError, 'received error'):
+                    await dut.transaction([request])
+                self.assertEqual(request.responses, [])
+
+        self.run_async(test())
+
+    def test_complete_transaction_before_reader_error(self):
+        async def test():
+            async with fdcanusb.FdcanusbDevice() as dut:
+                # Frame handlers run as separate tasks.  A later error in
+                # the same read must not discard an already received reply.
+                self.mock_serial.queue_response(
+                    b'OK\nrcv 0185 240401 F\nunexpected\n')
+                request = TransportDevice.Request(
+                    frame=fdcanusb.Frame(0x105, b'4567'),
+                    frame_filter=lambda f: f.arbitration_id == 0x185)
+                await dut.transaction([request])
+                self.assertEqual(request.responses[0].data, b'\x24\x04\x01')
+                with self.assertRaisesRegex(RuntimeError, 'received error'):
+                    await dut.receive_frame()
+
+        self.run_async(test())
+
     def test_transaction(self):
         async def test():
             async with fdcanusb.FdcanusbDevice() as dut:

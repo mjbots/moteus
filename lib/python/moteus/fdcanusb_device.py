@@ -206,6 +206,7 @@ class FdcanusbDevice(TransportDevice):
         self._stream_data = b''
 
         self._ok_waiters = []
+        self._pending_replies = ()
 
         self._reader_task = None
         self._running = False
@@ -266,12 +267,23 @@ class FdcanusbDevice(TransportDevice):
             # Defer reader creation until the first async operation.
             return
         self._reader_task = loop.create_task(self._reader_loop())
+        self._reader_task.add_done_callback(self._reader_done)
+
+    def _reader_done(self, task):
+        error = None if task.cancelled() else task.exception()
+        if error is None:
+            return
+        # No more OKs or frames can arrive.  Fail the callers already
+        # waiting, not just the next call to _ensure_reader_started().
+        for waiter in (*self._receive_waiters, *self._pending_replies):
+            if not waiter.done():
+                waiter.set_exception(error)
 
     async def _ensure_reader_started(self):
-        if self._reader_task and self._reader_task.done():
-            if (not self._reader_task.cancelled() and
-                    self._reader_task.exception() is not None):
-                raise self._reader_task.exception()
+        task = self._reader_task
+        if not self._running or (task and task.done()):
+            if task and task.done() and not task.cancelled():
+                task.result()  # Re-raise any reader exception.
             # The reader stopped without an error, which happens when
             # the device is closed, or when the event loop it was
             # running on finished (e.g. a previous asyncio.run()).
@@ -281,8 +293,20 @@ class FdcanusbDevice(TransportDevice):
                 f'{self} is no longer running: it was closed, or was '
                 'created on an event loop that has since finished')
 
-        if self._reader_task is None and self._running:
-            self._reader_task = asyncio.create_task(self._reader_loop())
+        if self._reader_task is None:
+            self._start_reader()
+
+    async def _wait_for_replies(self, *waiters):
+        # The command lock serializes these waits.  Only fail the active
+        # phase: a failed OK means we never await the response futures.
+        self._pending_replies = waiters
+        try:
+            # The reader may have failed during drain() or between phases.
+            if self._reader_task.done():
+                self._reader_done(self._reader_task)
+            await asyncio.gather(*waiters)
+        finally:
+            self._pending_replies = ()
 
     async def _process_one_line(self):
         """Read and process a single line from the serial port.
@@ -454,7 +478,7 @@ class FdcanusbDevice(TransportDevice):
             await self._write_send_frame(frame)
             await self._serial.drain()
 
-            await ok_waiter
+            await self._wait_for_replies(ok_waiter)
         finally:
             self._ok_waiters = [w for w in self._ok_waiters
                                 if w != ok_waiter]
@@ -475,6 +499,8 @@ class FdcanusbDevice(TransportDevice):
         retries = 0
 
         while True:
+            # Check after acquiring the command lock and before each retry.
+            await self._ensure_reader_started()
             try:
                 if self._is_fdcanusb:
                     return await operation()
@@ -503,8 +529,6 @@ class FdcanusbDevice(TransportDevice):
                 continue
 
     async def send_frame(self, frame: Frame):
-        await self._ensure_reader_started()
-
         async with self._command_lock:
             await self._with_uart_retry(
                 lambda: self._send_frame_helper(frame),
@@ -536,7 +560,7 @@ class FdcanusbDevice(TransportDevice):
                     await self._write_send_frame(request.frame)
 
                 await self._serial.drain()
-                await asyncio.gather(*ok_waiters)
+                await self._wait_for_replies(*ok_waiters)
             finally:
                 self._ok_waiters = [w for w in self._ok_waiters
                                     if w not in ok_waiters]
@@ -547,13 +571,14 @@ class FdcanusbDevice(TransportDevice):
 
         # If there any responses to wait for, do so.
         if subscriptions:
+            replies = [x[1] for x in subscriptions]
             if self._is_fdcanusb:
-                await asyncio.gather(*[x[1] for x in subscriptions])
+                await self._wait_for_replies(*replies)
             else:
                 # Use timeout for waiting on rcv responses
                 try:
                     async with timeout(self._response_timeout):
-                        await asyncio.gather(*[x[1] for x in subscriptions])
+                        await self._wait_for_replies(*replies)
                 except asyncio.TimeoutError:
                     # Timeout waiting for responses - proceed with
                     # whatever we got.
@@ -567,8 +592,6 @@ class FdcanusbDevice(TransportDevice):
         # We do not support child devices.
         assert not any([request.child_device is not None
                         for request in requests])
-
-        await self._ensure_reader_started()
 
         def make_subscription(request):
             future = asyncio.Future()
