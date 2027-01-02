@@ -441,6 +441,18 @@ class MoteusTest(unittest.TestCase):
         self.assertTrue(actual_hex.startswith(expected_prefix_hex),
                        f"Expected data to start with {expected_prefix_hex}, but got {actual_hex}")
 
+    def test_make_query_with_uuid_prefix(self):
+        prefix = bytes.fromhex('09d40201020304')
+        dut = mot.Controller(id=DeviceAddress(uuid=prefix[-4:]))
+        by_can_id = mot.Controller()
+
+        for query_override in [None, mot.QueryResolution()]:
+            result = dut.make_query(query_override)
+            expected = by_can_id.make_query(query_override)
+            self.assertEqual(result.data, prefix + expected.data)
+            self.assertEqual(result.expected_reply_size,
+                             expected.expected_reply_size)
+
     def test_source_can_id(self):
         # Test that a non-zero source CAN ID can be set and is used in
         # commands
