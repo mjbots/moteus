@@ -436,11 +436,13 @@ class Controller:
         result, _ = self._make_command(
             query=True, query_override=query_override)
         if query_override:
-            result.data, result.expected_reply_size = \
+            query_data, result.expected_reply_size = \
                 self._make_query_data(query_override)
         else:
-            result.data = self._query_data
+            query_data = self._query_data
             result.expected_reply_size = self._default_query_reply_size
+        # Keep the UUID prefix, which is present if we have no CAN ID.
+        result.data += query_data
 
         def expect_reply(frame):
             if len(frame.data) < 1:

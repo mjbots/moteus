@@ -100,6 +100,7 @@ Erroneous release with no changelog
 - The minimum supported python version is now 3.9 (moteus and moteus_gui).  Earlier versions could already not satisfy the scipy dependency (3.7), or had no working moteus_pi3hat package (3.8).
 - `parse_registers` and `scale_register` now scale integer values of the phase PWM, phase voltage, voltage FOC, DQ voltage, commanded current, fixed current override, and set output registers, instead of returning raw counts.
 - **Changed units:** `parse_registers` and `scale_register` now report the voltage FOC theta and theta rate registers (0x018 and 0x01e) in radians and radians/s for all resolutions, matching the arguments of `make_vfoc`.  F32 values were previously divided by pi, so they are now larger by a factor of pi.
+- Fix `Controller.query` and `Controller.make_query` reading an arbitrary controller on the bus when the controller is addressed by UUID.
 
 ### 1.1.3 - 2026-11-07
 
